@@ -80,13 +80,19 @@ To put out a new version: upload the changed files to the same repository and ra
 
 Press **Alt+Q** or the search box at the top, type what you want to do, and press Enter. It knows every command in the part you are in.
 
-Some things that are easy to miss:
+Every part has a **Help** tab with short answers under **How do I…?**
 
-- **Everywhere:** templates, **File → Earlier versions**, **Read aloud**, **Save as pictures**, and a picture editor (crop, brightness, clear background).
-- **Write:** comments (kept in .docx), watermark, cover pages, tick lists, outline, letters for many people from a spreadsheet, writing by voice (website only).
-- **Sheets:** summary tables (pivot), fill in by example (Ctrl+E), tick boxes, "What number do I need?" (goal seek), chart labels and colors.
-- **Slides:** charts, diagrams, slides from text, and while presenting: pen (P), laser (L), notes and timer (S).
-- **PDF:** arrange, split and take out pages, page numbers, stamps, black out for good, turn into a Write document, make smaller, password.
+What is on the tabs:
+
+- **Everywhere:** templates, **File → Earlier versions**, drawing with pens, shapes, icons, text boxes, fancy text, equations, diagrams, charts, **Read aloud**, and a picture editor.
+- **Write:** Home, Insert, Draw, Design (themes, style sets, page color and borders), Layout (columns, line numbers), References (footnotes, sources, lists of figures), Mailings (envelopes, labels, letters for many people), Review (comments, tracked changes, compare, lock), View (ruler, outline).
+- **Sheets:** Home, Insert (sparklines, pivot, 14 kinds of chart), Draw, Page Layout (print area, repeated rows, headers), Formulas (arrows that show where a number comes from, scenarios, what-if), Data (allowed values, subtotals, grouping, forecast), Review (notes, protect sheet), View.
+- **Slides:** Home, Insert (video and sound), Draw, Design, Transitions, Animations (entrance, attention, exit, timing), Slide Show (rehearse, some slides only), Record (your voice), Review, View (on every slide, sections, handouts). While presenting: pen (P), laser (L), notes and timer (S).
+- **PDF:** Home, Insert, Pages, Comment, Forms (fill in, or make your own), Convert (Write, Sheets, Slides, text, pictures), Protect (password, black out for good), View.
+
+## Closing and saving
+
+Closing a document with changes asks whether to **Save**, **Don't save** or **Cancel**. Save puts a file on your device. **Recent** shows where each document is: on this device, in Google Drive, or only in the app. The trash button removes it from the list; a file you saved stays where it is.
 
 ## Scanning
 
@@ -100,8 +106,9 @@ Auto needs the page to stand out from the table. White paper on a white table, o
 
 ## Good to know
 
-- Files from Word, Excel and PowerPoint open with their text, formatting, tables, pictures and formulas. Some things are not kept when you save: macros, tracked changes, pivot tables made in Excel, SmartArt, animations in .pptx files, and live charts (Sheets saves its charts as pictures). Keep a copy of important originals.
+- Files from Word, Excel and PowerPoint open with their text, formatting, tables, pictures and formulas. Some things are not kept when you save: macros, pivot tables made in Excel, SmartArt, animations in .pptx files, and live charts (Sheets saves its charts as pictures). Tracked changes cover words, not formatting or moved paragraphs. Keep a copy of important originals.
 - The .doc, .xls and .ppt formats from before 2007 cannot be opened.
+- **Protect sheet** and **Lock editing** prevent accidents. They are not a password.
 - In Write, a paragraph moves to the next page as a whole.
 - In the Windows, Mac and Linux apps, Ctrl+N makes a new document and Ctrl+W closes one. Browsers keep those keys for themselves, so use Alt+N and Alt+W on the website. F1 lists every shortcut.
 - The scanner reads English text. Check names and numbers after scanning.

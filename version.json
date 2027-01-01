@@ -1,5 +1,5 @@
 {
-  "version": "2.3.0",
-  "android": "2.3.0",
-  "notes": "Many new tools in Write, Sheets, Slides and PDF, templates, earlier versions, and a search box that finds any command (Alt+Q)."
+  "version": "2.4.0",
+  "android": "2.4.0",
+  "notes": "All the missing tabs: Draw, Design, Mailings, Page Layout, Review, Record and Help. The PDF part has tabs too. Closing asks whether to save, and big files are faster."
 }

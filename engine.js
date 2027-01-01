@@ -43,6 +43,7 @@ export async function needFont(text, bold) {
 
 export class Doc {
   constructor(bytes, pwd = '') {
+    this.pwd = pwd;
     this.pwd = pwd; this.ptr = putBytes(bytes);
     this.d = P.FPDF_LoadMemDocument(this.ptr, bytes.length, pwd);
     if (!this.d) { const e = P.FPDF_GetLastError(); free(this.ptr); throw Object.assign(new Error(e === 4 ? 'password' : 'bad'), { code: e }); }
@@ -56,7 +57,12 @@ export class Doc {
   }
   // Builds a new document out of pages of other documents and pictures. What is left out is really gone.
   // parts: { doc, from, n } for pages as they are, or { w, h, jpg, lines } for a picture with hidden words.
+  static plain(b, pwd) { const d = new Doc(b, pwd); try { if (P.FPDF_GetFormType(d.d) < 1) return b; d.flatten(); return d.unlocked(); } finally { d.close(); } } // pages with form fields cannot be copied as they are, so their fields become part of the page
   static compose(parts) {
+    const flat = new Map(); for (const p of parts) if (p.doc && P.FPDF_GetFormType(p.doc.d) > 0) { if (!flat.has(p.doc)) flat.set(p.doc, new Doc(Doc.plain(p.doc.unlockedCopy()))); p.doc = flat.get(p.doc); } try { return Doc.build(parts); } finally { flat.forEach(d => d.close()); }
+  }
+  unlockedCopy() { const b = this.bytes(), d = new Doc(b, this.pwd); try { return d.unlocked(); } finally { d.close(); } }
+  static build(parts) {
     const d = P.FPDF_CreateNewDocument(); let at = 0; const pics = [];
     for (const p of parts) { if (p.doc) { p.doc.closePages(); if (!P.FPDF_ImportPages(d, p.doc.d, `${p.from + 1}-${p.from + p.n}`, at)) { P.FPDF_CloseDocument(d); throw new Error('import'); } at += p.n; } else { P.FPDF_ClosePage(P.FPDFPage_New(d, at, p.w, p.h)); pics.push([at, p]); at++; } }
     let b = bytesOf(d); P.FPDF_CloseDocument(d); if (pics.length) { const t = new Doc(b); try { for (const [i, p] of pics) { t.addImage(i, p.jpg, !!p.png, 0, 0, p.w, p.h); if (p.lines?.length) t.addHidden(i, p.lines, 1); } b = t.bytes(); } finally { t.close(); } } return b;
@@ -244,6 +250,23 @@ export class Doc {
     else { P.FORM_OnFocus(f, p.h, 0, x, y); if (act.index !== undefined) P.FORM_SetIndexSelected(f, p.h, act.index, true); else { P.FORM_SelectAllText(f, p.h); withStr(act.text, q => P.FORM_ReplaceSelection(f, p.h, q)); } }
     P.FORM_ForceToKillFocus(f); p.items = null;
   }
+  // ---- notes, links, form fields --------------------------------------------
+  make(i, st, q, f) { const p = this.page(i), a = P.EPDFPage_CreateAnnot(p.h, st); if (!a) return false; this.rect(a, p, q); P.FPDFAnnot_SetFlags(a, 4); f?.(a); P.FPDFPage_CloseAnnot(a); this.touch(p); return true; }
+  rect(a, p, q) { const u = at(p.toPage, q.x, q.y), v = at(p.toPage, q.x + q.w, q.y + q.h); [Math.min(u[0], v[0]), Math.max(u[1], v[1]), Math.max(u[0], v[0]), Math.min(u[1], v[1])].forEach((n, k) => M.setValue(R + k * 4, n, 'float')); P.FPDFAnnot_SetRect(a, R); }
+  note(i, x, y, text, by) { return this.make(i, 1, { x, y, w: 20, h: 20 }, a => { withStr(text, q => P.FPDFAnnot_SetStringValue(a, 'Contents', q)); withStr(by || 'Me', q => P.FPDFAnnot_SetStringValue(a, 'T', q)); withStr('D:' + new Date().toISOString().replace(/\D/g, '').slice(0, 14) + 'Z', q => P.FPDFAnnot_SetStringValue(a, 'M', q)); P.EPDFAnnot_SetColor(a, 0, 255, 211, 77); }); }
+  annots(i) { const p = this.page(i), o = []; for (let k = 0, n = P.FPDFPage_GetAnnotCount(p.h); k < n; k++) { const a = P.FPDFPage_GetAnnot(p.h, k), st = P.FPDFAnnot_GetSubtype(a), str = key => readW((q, l) => P.FPDFAnnot_GetStringValue(a, key, q, l)); if (st !== 20 && P.FPDFAnnot_GetRect(a, R)) { const b = [F(0), F(3), F(2), F(1)], it = { ai: k, st, objs: [], b: [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])] }; it.text = st === 2 ? '' : str('Contents'); it.by = str('T'); if (st === 2) { const l = P.FPDFAnnot_GetLink(a), c = l && P.FPDFLink_GetAction(l); if (c) { const n = P.FPDFAction_GetURIPath(this.d, c, 0, 0); if (n > 1) { const q = mal(n + 1); P.FPDFAction_GetURIPath(this.d, c, q, n); it.url = M.UTF8ToString(q); free(q); } } const ds = l && P.FPDFLink_GetDest(this.d, l); if (ds) it.page = P.FPDFDest_GetDestPageIndex(this.d, ds); } it.q = this.box(i, it); o.push(it); } P.FPDFPage_CloseAnnot(a); } return o; }
+  setNote(i, ai, text) { const p = this.page(i), a = P.FPDFPage_GetAnnot(p.h, ai); withStr(text, q => P.FPDFAnnot_SetStringValue(a, 'Contents', q)); P.FPDFPage_CloseAnnot(a); this.touch(p); }
+  link(i, q, url) { return this.make(i, 2, q, a => { const s = putBytes(new Uint8Array([...new TextEncoder().encode(url), 0])); P.FPDFAnnot_SetURI(a, s); free(s); P.FPDFAnnot_SetBorder(a, 0, 0, 0); }); }
+  addField(i, type, q, name, opts) { // 2 tick box, 4 drop-down, 6 text
+    const p = this.page(i), a = withStr(name, s => P.EPDFPage_CreateFormField(p.h, this.form, type, s)); if (!a) return false; this.rect(a, p, q); P.FPDFAnnot_SetFlags(a, 4); P.EPDFAnnot_SetMKColor(a, 0, 110, 120, 140); P.EPDFAnnot_SetMKColor(a, 1, 238, 243, 255); P.EPDFAnnot_SetBorderStyle(a, 0, 1); P.EPDFAnnot_SetDefaultAppearance(a, type === 2 ? 13 : 4, type === 2 ? 0 : Math.max(7, Math.min(12, q.h * .62)), 0, 0, 0); if (opts) { const ps = opts.map(wstr), l = mal(ps.length * 4); ps.forEach((v, k) => M.setValue(l + k * 4, v, 'i32')); P.EPDFAnnot_SetFormFieldOptions(this.form, a, l, ps.length); ps.forEach(free); free(l); } if (opts === 0) P.FPDFAnnot_SetFormFieldFlags(this.form, a, 4096); P.EPDFAnnot_GenerateFormFieldAP(a); P.FPDFPage_CloseAnnot(a); this.touch(p); return true;
+  }
+  flatten() { let n = 0; for (let i = 0; i < this.n; i++) { const p = this.page(i); if (p.dirty) P.FPDFPage_GenerateContent(p.h); if (P.FPDFPage_Flatten(p.h, 0) === 1) n++; p.dirty = false; p.items = null; } return n; }
+  background(i, col) { const p = this.page(i), q = [[0, 0], [p.W, 0], [p.W, p.H], [0, p.H]].map(v => at(p.toPage, ...v)), o = P.FPDFPageObj_CreateNewPath(...q[0]); q.slice(1).forEach(v => P.FPDFPath_LineTo(o, ...v)); P.FPDFPath_Close(o); P.FPDFPath_SetDrawMode(o, 1, false); P.FPDFPageObj_SetFillColor(o, ...col, 255); P.FPDFPage_InsertObjectAtIndex(p.h, o, 0); this.touch(p); }
+  marks() { const o = [], walk = (b, lv) => { for (let k = 0; b && k < 800; k++, b = P.FPDFBookmark_GetNextSibling(this.d, b)) { const d = P.FPDFBookmark_GetDest(this.d, b); let pg = d ? P.FPDFDest_GetDestPageIndex(this.d, d) : -1; if (!d) { const a = P.FPDFBookmark_GetAction(b), e = a && P.FPDFAction_GetDest(this.d, a); if (e) pg = P.FPDFDest_GetDestPageIndex(this.d, e); } o.push({ t: readW((q, l) => P.FPDFBookmark_GetTitle(b, q, l)), page: pg, lv, b }); if (lv < 6) walk(P.FPDFBookmark_GetFirstChild(this.d, b), lv + 1); } }; walk(P.FPDFBookmark_GetFirstChild(this.d, 0), 0); return o; }
+  addMark(i, title) { const p = this.page(i), b = withStr(title, q => P.EPDFBookmark_Create(this.d, q)); if (!b) return false; const d = P.EPDFDest_CreateXYZ(p.h, true, 0, true, p.H, false, 0); return !!P.EPDFBookmark_SetDest(this.d, b, d); }
+  dropMark(b) { return P.EPDFBookmark_Delete(this.d, b); }
+  details(set) { const K = ['Title', 'Author', 'Subject', 'Keywords', 'Creator', 'Producer']; if (set) { for (const k of Object.keys(set)) withStr(set[k], q => P.EPDF_SetMetaText(this.d, k, q)); return; } return Object.fromEntries(K.map(k => [k, readW((q, l) => P.FPDF_GetMetaText(this.d, k, q, l))])); }
+  nup(w, h, x, y) { const d = P.FPDF_ImportNPagesToOne(this.d, w, h, x, y); if (!d) return null; const b = bytesOf(d); P.FPDF_CloseDocument(d); return b; }
   // ---- whole pages ----------------------------------------------------------
   closePages() { this.pages.forEach(p => { if (p.h && p.dirty) P.FPDFPage_GenerateContent(p.h); p.dirty = false; this.unload(p.i); }); }
   pageOp(op, i, arg) {
@@ -252,7 +275,7 @@ export class Doc {
     if (op === 'add') { const s = this.pages[i]; P.FPDF_ClosePage(P.FPDFPage_New(this.d, i + 1, s.W, s.H)); }
     if (op === 'rot') { const h = P.FPDF_LoadPage(this.d, i); P.FPDFPage_SetRotation(h, (P.FPDFPage_GetRotation(h) + 1) % 4); P.FPDF_ClosePage(h); }
     if (op === 'move') { M.setValue(R, i, 'i32'); P.FPDF_MovePages(this.d, R, 1, arg); }
-    if (op === 'join') { const q = putBytes(arg), s = P.FPDF_LoadMemDocument(q, arg.length, ''); const ok = s && P.FPDF_ImportPages(this.d, s, '', this.n); if (s) P.FPDF_CloseDocument(s); free(q); if (!ok) throw new Error('join'); }
+    if (op === 'join') { const { b = arg, at = this.n, range = '', pwd = '' } = arg.b ? arg : {}, pb = Doc.plain(b, pwd), q = putBytes(pb), s = P.FPDF_LoadMemDocument(q, pb.length, pb === b ? pwd : ''); const ok = s && P.FPDF_ImportPages(this.d, s, range, at); if (s) P.FPDF_CloseDocument(s); free(q); if (!ok) throw new Error('join'); }
   }
 }
 function bytesOf(d) {

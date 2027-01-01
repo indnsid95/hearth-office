@@ -33,23 +33,31 @@ async function ready(d) {                    // the editor itself is loaded the 
   return d.ready ||= (async () => {
     const wait = setTimeout(() => d.root.classList.add('wait'), 150);
     try {
-      const m = await KINDS[d.kind].load(), host = { root: d.root, doc: d, changed: () => { d.dirty = true; d.rev = (d.rev || 0) + 1; auto(d); mark(d); if (d.as) { asState(d, 'wait'); (d.asRun ||= debounce(() => autosave(d), 2000))(); } }, file: () => fileMenu(d), save: () => save(d), extras, docs, quick: x => [{ node: asSwitch(d) }, { i: 'save', l: 'Save', k: 'Ctrl+S', f: () => save(d) }, ...x], autosave: () => asSwitch(d), print: () => print(d), print2pdf: () => toPdf(d), saveAs: () => saveAs(d), undoBtn: () => {}, rename: n => rename(d, n), newDoc: (k, n, o) => create(k, n, o) };
+      const m = await KINDS[d.kind].load(), host = { root: d.root, doc: d, changed: () => { if (!d.dirty && d.ed) S.getDoc(d.id).then(x => { d.base = x || null; }).catch(() => {}); d.dirty = true; d.rev = (d.rev || 0) + 1; auto(d); mark(d); if (d.as) { asState(d, 'wait'); d.asRun ||= { flush() { if (!d.ast) return; clearTimeout(d.ast); d.ast = 0; autosave(d); } }; clearTimeout(d.ast); d.ast = setTimeout(() => idle(() => d.asRun.flush()), Math.max(2000, Math.min(30000, (d.ascost || 0) * 10))); } }, file: () => fileMenu(d), save: () => save(d), extras, docs, quick: x => [{ node: asSwitch(d) }, { i: 'save', l: 'Save', k: 'Ctrl+S', f: () => save(d) }, ...x], autosave: () => asSwitch(d), help: () => helpTab(d), windows: () => winGroup(d), print: () => print(d), print2pdf: () => toPdf(d), saveAs: () => saveAs(d), undoBtn: () => {}, rename: n => rename(d, n), newDoc: (k, n, o) => create(k, n, o) };
       const ed = await m.mount(host); let data;
-      if (d.bytes) { await ed.load(d.bytes, d.ext || KINDS[d.kind].ext); d.bytes = null; d.ed = ed; persist(d); }
+      if (d.bytes) { const big = d.bytes.length > 1e6; await ed.load(d.bytes, d.ext || KINDS[d.kind].ext); d.bytes = null; d.ed = ed; big ? setTimeout(() => idle(() => d.kept || persist(d)), 1200) : persist(d); }
       else if (!d.fresh && (data = await S.getDoc(d.id))) { await ed.restore(data); d.ed = ed; extras().then(async x => { const l = await x.versions(d.id); if (!l.length || d.t > l[0].t + 6e4) await x.keepVersion(d, data); }).catch(() => {}); } else { await ed.blank?.(d.seed); d.ed = ed; if (d.seed) { d.seed = null; persist(d); } }
     } catch (e) { console.error(e); d.root.replaceChildren(el('div', { className: 'fail' }, el('p', { textContent: e?.code === 'cancel' ? 'This file was not opened.' : navigator.onLine ? 'This file could not be opened. It may be damaged or in an older format.' : 'This part of the app is not on the device yet. Connect once and try again.' }), el('button', { textContent: 'Close', onclick: () => close(d, true) }))); d.broken = true; }
     clearTimeout(wait); d.root.classList.remove('wait'); if (panes[ap] === d.id) focus();
   })();
 }
-const meta = d => ({ id: d.id, kind: d.kind, name: d.name, t: d.t, drive: d.drive || '', as: !!d.as && !!(d.drive || d.handle || d.uri), handle: d.handle || null, uri: d.uri || '', original: !!d.original, okd: !!d.okd, saved: !!d.saved, lossy: !!d.lossy });
-async function persist(d) { if (!d.ed || d.gone) return; const rev = d.rev; d.t = Date.now(); try { const data = await d.ed.snapshot(); await S.putDoc(meta(d), data); if (rev === d.rev) d.kept = true; if (d.rev && Date.now() - (d.vt || 0) > 3e5) { d.vt = Date.now(); extras().then(x => x.keepVersion(d, data)).catch(() => {}); } } catch (e) { console.warn(e); if (!d.warned) { d.warned = true; toast('This device has no room for automatic saving. Save your work to a file.', 7000); } } }
-const auto = d => (d.auto ||= debounce(() => persist(d), 900))();
+const meta = d => ({ id: d.id, kind: d.kind, name: d.name, t: d.t, drive: d.drive || '', as: !!d.as && !!(d.drive || d.handle || d.uri), handle: d.handle || null, uri: d.uri || '', original: !!d.original, okd: !!d.okd, saved: !!d.saved, lossy: !!d.lossy, dirty: !!d.dirty, opened: !!d.opened });
+async function persist(d) { if (!d.ed || d.gone) return; const rev = d.rev; d.t = Date.now(); try { const a = performance.now(), data = await d.ed.snapshot(), put = S.putDoc(meta(d), data); d.cost = performance.now() - a; await put; if (rev === d.rev) d.kept = true; if (d.rev && Date.now() - (d.vt || 0) > 3e5) { d.vt = Date.now(); extras().then(x => x.keepVersion(d, data)).catch(() => {}); } } catch (e) { console.warn(e); if (!d.warned) { d.warned = true; toast('This device has no room for automatic saving. Save your work to a file.', 7000); } } }
+const idle = f => window.requestIdleCallback ? requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f);
+const auto = d => { d.auto ||= { flush() { if (!d.at) return; clearTimeout(d.at); d.at = 0; persist(d); } }; clearTimeout(d.at); d.at = setTimeout(() => idle(() => d.auto.flush()), Math.max(900, Math.min(12000, (d.cost || 0) * 30))); };
 const flush = () => { for (const d of docs.values()) { d.auto?.flush(); d.asRun?.flush(); } };
 hooks.beforeLeave = async () => { for (const d of docs.values()) if (d.dirty) await persist(d); session(); };
 function rename(d, n) { d.name = n; d.wt.textContent = n; mark(d); S.putDoc(meta(d)).catch(() => {}); tabs(); }
 function mark(d) { const t = $('tabs').querySelector(`[data-id="${d.id}"]`); t?.classList.toggle('dirty', !!d.dirty); document.title = (active()?.name || 'Hearth Office') + (active() ? ' - Hearth Office' : ''); }
+async function leave(d) { // true when the document may be closed
+  if (!d.dirty || !d.ed || d.as && canWrite(d)) return true; show(d.id);
+  const kept = !!(d.handle || d.uri || d.drive || d.saved), v = await dialog(`Save changes to “${d.name}”?`, el('p', { textContent: kept ? 'If you don’t save, the file stays the way it was before your latest changes.' : 'If you don’t save, this document is thrown away. Save puts it on your device as a file.' }), [['Cancel', ''], ['Don’t save', 'no'], ['Save', 'yes', 1]]);
+  if (v === 'yes') { await save(d); return !d.dirty; } if (v !== 'no') return false;
+  d.auto?.flush(); d.drop = true; if (kept && d.base) { const m = { ...meta(d), dirty: false }; d.gone = true; await S.putDoc(m, d.base); } else { d.gone = true; await S.dropDoc(d.id); extras().then(x => x.dropVersions(d.id)).catch(() => {}); } return true;
+}
 async function close(d, now) {
-  if (!now && d.ed) { if (d.as && d.dirty && canWrite(d)) await autosave(d); await persist(d); } // closing never loses work: it stays under Recent
+  if (!now && !await leave(d)) return false;
+  if (!now && d.ed && !d.drop) { if (d.as && d.dirty && canWrite(d)) await autosave(d); await persist(d); } // closing never loses work: it stays under Recent
   d.gone = true; docs.delete(d.id); d.ed?.destroy?.(); d.view.remove();
   panes = panes.map(p => p === d.id ? null : p); const left = [...docs.keys()].filter(i => !panes.includes(i) && !docs.get(i).min); panes = panes.map(p => p || left.pop() || 'home'); if (panes.length > 1 && panes[0] === panes[1]) panes = [panes[0]]; ap = Math.min(ap, panes.length - 1); if (only && !docs.size) return window.close(); layout(); focus();
 }
@@ -58,7 +66,7 @@ async function close(d, now) {
 const split = n => { const m = /^(.*)\.([^.]+)$/.exec(n); return m ? [m[1], m[2].toLowerCase()] : [n, '']; };
 export async function openBytes(bytes, filename, o = {}) {
   const [name, ext] = split(filename), kind = EXT[ext]; if (!kind) return toast(/^(doc|xls|ppt)$/.test(ext) ? `Old .${ext} files cannot be opened. Save it as .${ext}x first.` : 'This kind of file cannot be opened here.', 6000);
-  create(kind, name, { bytes, ext, lossy: kind !== 'pdf', ...o });
+  create(kind, name, { bytes, ext, lossy: kind !== 'pdf', opened: true, ...o });
 }
 async function scanNew() { const r = await (await import('./scan.js')).scan(); if (!r) return; for (const x of r) await create('pdf', x.name, { bytes: x.bytes, ext: 'pdf' }); if (r.length > 1) toast(`${r.length} PDFs are open, each in its own tab.`, 5000); }
 async function openFile() {
@@ -66,7 +74,7 @@ async function openFile() {
   if (native?.openDoc) return native.openDoc(); const f = await pickFile(ACCEPT); if (f) openBytes(await fileBytes(f), f.name);
 }
 async function bytesFor(d, ext) { await ready(d); toast('Saving…', 30000); try { const b = await d.ed.save(ext); toast(''); return b; } catch (e) { console.error(e); toast('This document could not be saved in that format.'); return null; } }
-const done = d => { d.dirty = false; d.saved = true; mark(d); persist(d); };
+const done = d => { d.dirty = false; d.base = null; d.saved = true; mark(d); persist(d); };
 // Writes a document back to where it came from: a file on this device or Google Drive.
 const canWrite = d => d.drive ? driveReady() : !!(d.handle || d.uri);
 async function writeBack(d, b) {
@@ -76,7 +84,7 @@ async function writeBack(d, b) {
 }
 async function lossOk(d) { // once per file: a file from another program may hold things this app cannot keep
   if (!d.original || !d.lossy || d.okd) return true;
-  const v = await dialog('Save over the original file?', el('p', { textContent: 'This file came from another program. Advanced features that this app does not have, such as macros, tracked changes or live charts, would be lost from it.' }), [['Cancel', ''], ['Save a copy', 'copy'], ['Save over it', 'over', 1]]);
+  const v = await dialog('Save over the original file?', el('p', { textContent: 'This file came from another program. Advanced features that this app does not have, such as macros, animations or live charts, would be lost from it.' }), [['Cancel', ''], ['Save a copy', 'copy'], ['Save over it', 'over', 1]]);
   if (v === 'copy') { d.handle = null; d.uri = ''; d.original = false; } else if (v) d.okd = true; return !!v;
 }
 async function pickPlace(d) { // asks where the file should live; false when nothing was chosen
@@ -107,7 +115,7 @@ async function turnOn(d) { d.as = true; asState(d, 'wait'); await autosave(d, tr
 async function autosave(d, force) {
   if (!d.as || d.gone || !d.ed || !d.dirty && !force) return; if (d.asBusy || d.ed.busy) return void setTimeout(() => autosave(d, force), 1500); if (!canWrite(d)) return asState(d, 'bad');
   if (d.handle && await d.handle.queryPermission?.({ mode: 'readwrite' }) !== 'granted' && !force) { asState(d, 'bad'); return; } // asked for again at the next Save
-  d.asBusy = true; const rev = d.rev; try { await writeBack(d, d.kind === 'pdf' ? await d.ed.snapshot() : await d.ed.save(KINDS[d.kind].ext)); if (rev === d.rev) { d.dirty = false; d.saved = true; mark(d); asState(d, 'ok'); } } catch (e) { console.warn(e); asState(d, 'bad'); if (!d.asTold) { d.asTold = true; toast('AutoSave could not write the file. Your work is safe in the app. Press Save to try again.', 6000); } } finally { d.asBusy = false; }
+  d.asBusy = true; const rev = d.rev, a0 = performance.now(); try { const by = d.kind === 'pdf' ? await d.ed.snapshot() : await d.ed.save(KINDS[d.kind].ext); d.ascost = performance.now() - a0; await writeBack(d, by); if (rev === d.rev) { d.dirty = false; d.saved = true; mark(d); asState(d, 'ok'); } } catch (e) { console.warn(e); asState(d, 'bad'); if (!d.asTold) { d.asTold = true; toast('AutoSave could not write the file. Your work is safe in the app. Press Save to try again.', 6000); } } finally { d.asBusy = false; }
 }
 async function saveAs(d, ext = KINDS[d.kind].ext) { const r = await form('Save as', [{ id: 'n', l: 'File name', v: d.name }, { id: 'e', l: 'File type', v: ext, opts: [...(d.ed?.formats || [[ext, '.' + ext]])] }], 'Save'); if (!r) return; if (r.n.trim()) rename(d, r.n.trim()); const b = await bytesFor(d, r.e); if (!b) return; if (await S.deliver(b, d.name, r.e) && r.e === KINDS[d.kind].ext) { d.handle = null; done(d); } }
 async function toDrive(d, keep) {
@@ -139,7 +147,7 @@ function fileMenu(d) {
 }
 async function ask(d) { const r = await form('Rename', [{ id: 'n', l: 'Name', v: d.name }], 'Rename'); if (r?.n.trim()) { rename(d, r.n.trim()); } }
 async function popOut(d) { await persist(d); const w = window.open(location.pathname + '?doc=' + d.id, '_blank', 'width=1100,height=800'); if (!w) return toast('The browser blocked the new window. Allow pop-ups for this site.'); close(d, true); }
-async function reopen(m) { const had = docs.get(m.id); if (had) { had.min = false; return show(m.id); } show(add({ ...m, dirty: !m.saved }).id); }
+async function reopen(m) { const had = docs.get(m.id); if (had) { had.min = false; return show(m.id); } show(add({ ...m, dirty: m.dirty ?? !(m.saved || m.handle || m.uri || m.drive) }).id); }
 
 // ---------- what is on screen ----------
 export function show(id, keep) {
@@ -168,7 +176,7 @@ const resized = debounce(() => { for (const d of docs.values()) if (on(d)) d.ed?
 function focus() { const d = active(); for (const x of docs.values()) x.view.classList.toggle('act', x === d); tabs(); mark(d || {}); if (d?.ed && !document.querySelector('dialog[open]') && !touch) d.ed.focus?.(); }
 function tabs() {
   const t = $('tabs'); t.replaceChildren(...[...docs.values()].map(d => { const b = el('div', { className: 'tab' + (panes.includes(d.id) ? ' on' : '') + (panes[ap] === d.id ? ' cur' : '') + (d.dirty ? ' dirty' : ''), data: { id: d.id }, draggable: !touch, title: d.name }, el('button', { className: 'tn', role: 'tab', ariaSelected: panes[ap] === d.id, onclick: () => windows() && panes[ap] === d.id && !d.min ? (d.min = true, panes = ['home'], layout()) : show(d.id) }, glyph(d.kind), el('span', { textContent: d.name })), el('button', { className: 'tc', ariaLabel: 'Close ' + d.name, title: 'Close', onclick: () => close(d) }, icon('x')));
-    b.onauxclick = e => e.button === 1 && close(d); b.oncontextmenu = e => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, [{ l: 'Show on the other side', i: 'split', off: windows() || narrow(), f: () => beside(d.id) }, (!native || native.desktop) && !inClaude && { l: 'Move to its own window', i: 'win', f: () => popOut(d) }, { l: 'Rename', i: 'edit', f: () => ask(d) }, { l: 'Close others', i: 'x', f: async () => { for (const o of [...docs.values()]) if (o !== d) await close(o); } }, { l: 'Close', i: 'x', f: () => close(d) }]); };
+    b.onauxclick = e => e.button === 1 && close(d); b.oncontextmenu = e => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, [{ l: 'Show on the other side', i: 'split', off: windows() || narrow(), f: () => beside(d.id) }, (!native || native.desktop) && !inClaude && { l: 'Move to its own window', i: 'win', f: () => popOut(d) }, { l: 'Rename', i: 'edit', f: () => ask(d) }, { l: 'Close others', i: 'x', f: async () => { for (const o of [...docs.values()]) if (o !== d && await close(o) === false) break; } }, { l: 'Close', i: 'x', f: () => close(d) }]); };
     b.ondragstart = e => e.dataTransfer.setData('text/hearth', d.id); b.ondragover = e => e.preventDefault(); b.ondrop = e => { const id = e.dataTransfer.getData('text/hearth'); if (!id || id === d.id) return; e.preventDefault(); e.stopPropagation(); const l = [...docs.entries()].filter(([k]) => k !== id), n = l.findIndex(([k]) => k === d.id); l.splice(n, 0, [id, docs.get(id)]); docs.clear(); l.forEach(([k, v]) => docs.set(k, v)); tabs(); session(); }; return b; }));
   t.querySelector('.cur')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); $('homeB').classList.toggle('on', panes.includes('home') && !windows());
 }
@@ -189,7 +197,9 @@ const THUMB = { word: '<path fill="#fff" d="M0 0h120v84H0z"/><path fill="#1d4ed8
 let drive = null;
 async function drawHome() {
   const q = $('find').value.trim().toLowerCase(), l = (await S.listDocs()).filter(m => m.name.toLowerCase().includes(q)), when = t => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === n.getFullYear() ? undefined : 'numeric' }); };
-  $('recent').replaceChildren(...l.slice(0, 60).map(m => el('div', { className: 'rec' }, el('button', { className: 'ro', onclick: () => reopen(m) }, glyph(m.kind), el('b', { textContent: m.name }), m.drive ? icon('cloud') : null, el('span', { textContent: when(m.t) })), el('button', { ariaLabel: 'Delete ' + m.name, title: 'Delete from this device', onclick: async () => { if (!await confirm(`Delete “${m.name}”?`, 'It is removed from this device. Files you saved elsewhere are not touched.', 'Delete')) return; const d = docs.get(m.id); if (d) await close(d, true); await S.dropDoc(m.id); extras().then(x => x.dropVersions(m.id)).catch(() => {}); drawHome(); } }, icon('del')))));
+  const where = m => m.drive ? ['cloud', 'Google Drive'] : m.handle || m.uri ? ['save', m.dirty ? 'On this device, with unsaved changes' : 'On this device'] : m.saved && !m.dirty ? ['save', 'Saved as a file'] : m.opened && !m.dirty ? ['open', 'Copy of a file you opened'] : ['doc', 'Only in the app'], wipe = async m => { const d = docs.get(m.id); if (d) await close(d, true); await S.dropDoc(m.id); extras().then(x => x.dropVersions(m.id)).catch(() => {}); };
+  $('recent').replaceChildren(...l.slice(0, 60).map(m => { const [wi, wt] = where(m), file = wt !== 'Only in the app', del = async () => { if (!await confirm(file ? `Take “${m.name}” off this list?` : `Delete “${m.name}”?`, file ? 'Your saved file stays where it is. Only the copy inside the app is removed.' : 'It was never saved as a file, so this deletes it for good.', file ? 'Take it off' : 'Delete')) return; await wipe(m); drawHome(); }; const row = el('div', { className: 'rec' }, el('button', { className: 'ro', onclick: () => reopen(m) }, glyph(m.kind), el('b', { textContent: m.name }), el('span', { className: 'wh' }, icon(wi), wt), el('span', { textContent: when(m.t) })), el('button', { ariaLabel: 'Delete ' + m.name, title: file ? 'Take off this list' : 'Delete', onclick: del }, icon('del'), el('span', { className: 'dl', textContent: 'Delete' }))); row.oncontextmenu = e => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, [{ l: 'Open', i: 'open', f: () => reopen(m) }, { l: file ? 'Take off this list' : 'Delete', i: 'del', f: del }]); }; return row; }));
+  $('tidyB').hidden = l.length < 2; $('tidyB').onclick = e => menu(e.currentTarget, [{ l: 'Delete everything that is only in the app', i: 'del', off: !l.some(m => where(m)[1] === 'Only in the app'), f: async () => { const x = l.filter(m => where(m)[1] === 'Only in the app'); if (!await confirm(`Delete ${x.length} document${x.length > 1 ? 's' : ''}?`, 'These were never saved as files, so this deletes them for good: ' + x.slice(0, 6).map(m => m.name).join(', ') + (x.length > 6 ? ' and more.' : '.'), 'Delete')) return; for (const m of x) await wipe(m); drawHome(); } }, { l: 'Clear the list of saved files', i: 'clear', off: !l.some(m => where(m)[1] !== 'Only in the app'), f: async () => { const x = l.filter(m => where(m)[1] !== 'Only in the app' && !m.dirty); if (!await confirm(`Take ${x.length} off this list?`, 'The files themselves stay where they are. Files with unsaved changes stay on the list.', 'Clear')) return; for (const m of x) await wipe(m); drawHome(); } }]);
   $('none').hidden = l.length > 0; $('none').textContent = q ? 'Nothing here matches that.' : 'Documents you work on appear here, saved as you type.'; $('sigs').replaceChildren(...shelf()); $('acct').replaceChildren(account());
   $('driveBox').hidden = !driveReady(); if (driveReady() && !drive) { drive = []; loadDrive(); }
 }
@@ -209,6 +219,8 @@ function updBox() {
   b.onclick = async () => { if (U.found) return install(window.onQuit); b.disabled = true; t.textContent = 'Checking…'; try { const n = await check(); await idle(); if (!n) t.textContent = `You have the newest version (${await version()}).`; } catch (e) { await idle(); t.textContent = e.message === 'repo' ? 'This copy did not come from a GitHub download, so it cannot look for updates.' : 'Could not check right now. Please try again later.'; } };
   return row;
 }
+const helpTab = d => ({ t: 'Help', key: 'Y', groups: [{ g: 'Help', big: [{ i: 'find', l: 'Find a command', k: 'Alt+Q', f: findCommand }, { i: 'book', l: 'How do I…?', f: () => import('./help.js').then(m => m.howTo(d.kind)) }, { i: 'keys', l: 'Keyboard shortcuts', k: 'F1', f: keysHelp }] }, { g: 'The app', big: [{ i: 'gear', l: 'Settings', f: settings }, { i: 'recalc', l: canUpdate ? 'Updates' : 'About', f: async () => dialog('About this app', el('div', {}, el('p', { textContent: 'Hearth Office: documents, spreadsheets, presentations and PDFs in one place. Your files stay on your device unless you save them somewhere else.' }), canUpdate ? updBox() : null), [['Close', 'ok', 1]]) }] }] });
+const winGroup = d => ({ g: 'Window', big: [{ i: 'split', l: 'Split screen', f: b => toggleSplit(b) }, ...((!native || native.desktop) && !inClaude ? [{ i: 'win', l: 'Own window', f: () => popOut(d) }] : []), { i: 'swap', l: 'Switch to', menu: () => [...docs.values()].map(x => ({ l: x.name, on: x === d, f: () => show(x.id) })) }] });
 function keysHelp() {
   const d = active(), m = d?.ed?.keys || {}, all = { ...m, 'The app': [['Ctrl+O', 'Open a file'], ['Ctrl+S', 'Save'], ['F12', 'Save as'], ['Ctrl+P', 'Print'], ['Alt+N', 'New document of this kind'], ['Alt+W', 'Close document'], ['Ctrl+F6', 'Next document'], ['Alt+Q', 'Find any command'], ['Alt', 'Show letters for the ribbon tabs'], ['Ctrl+F1', 'Hide or show the ribbon'], ['F1', 'This list']] };
   dialog('Keyboard shortcuts', el('div', { className: 'keys' }, Object.entries(all).map(([h, l]) => el('section', {}, el('h3', { textContent: h }), l.map(([k, t]) => el('div', {}, el('kbd', { textContent: isMac ? k.replaceAll('Ctrl', '⌘').replaceAll('Alt', '⌥') : k }), el('span', { textContent: t })))))), [['Close', 'ok', 1]], 'wide');
@@ -242,7 +254,7 @@ let nw = narrow(); addEventListener('resize', debounce(() => { if (nw !== narrow
 if (sync.toApp) { dialog('Signed in', el('div', {}, el('p', { textContent: 'Go back to the app to finish.' }), el('a', { href: sync.toApp, textContent: 'Return to the app', style: { fontWeight: 600, fontSize: '19px' } }))); location.href = sync.toApp; }
 if (!leaving) (async () => {
   let s = LS('open'); if (only) s = { ids: [only], panes: [only], ap: 0 };
-  if (s?.ids?.length) { const ms = (await Promise.all(s.ids.map(i => S.getMeta(i).catch(() => null)))).filter(Boolean); ms.forEach(m => { if (!docs.has(m.id)) add({ ...m, dirty: !m.saved }); }); if (panes[0] === 'home' && panes.length === 1) { panes = (s.panes || []).filter(p => p === 'home' || docs.has(p)); if (!panes.length) panes = ['home']; ap = Math.min(s.ap || 0, panes.length - 1); dir = s.dir || 'v'; ratio = s.ratio || .5; } }
+  if (s?.ids?.length) { const ms = (await Promise.all(s.ids.map(i => S.getMeta(i).catch(() => null)))).filter(Boolean); ms.forEach(m => { if (!docs.has(m.id)) add({ ...m, dirty: m.dirty ?? !(m.saved || m.handle || m.uri || m.drive) }); }); if (panes[0] === 'home' && panes.length === 1) { panes = (s.panes || []).filter(p => p === 'home' || docs.has(p)); if (!panes.length) panes = ['home']; ap = Math.min(s.ap || 0, panes.length - 1); dir = s.dir || 'v'; ratio = s.ratio || .5; } }
   layout(); focus(); if (native?.incoming) { const n = native.incoming(); if (n) window.openIncoming(n, native.incomingUri?.()); } native?.started?.();
   if (canUpdate) { onfound(() => $('updB').hidden = !U.found); $('updB').onclick = () => install(window.onQuit); const look = () => navigator.onLine && check().catch(() => {}); setTimeout(look, 3000); setInterval(look, 216e5); }
   let after; try { after = sessionStorage.getItem('after'); sessionStorage.removeItem('after'); } catch {} if (after && driveReady() && docs.has(after)) { show(after); await ready(docs.get(after)); toDrive(docs.get(after)); }

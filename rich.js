@@ -8,29 +8,29 @@ export const hexOf = c => { const m = /(\d+)\D+(\d+)\D+(\d+)(?:\D+([\d.]+))?/.ex
 
 const TAGS = new Set('P H1 H2 H3 H4 H5 H6 UL OL LI BLOCKQUOTE PRE TABLE THEAD TBODY TFOOT TR TD TH COLGROUP COL B STRONG I EM U S STRIKE DEL SUB SUP SPAN FONT A BR IMG DIV HR CODE MARK SMALL'.split(' ')), DROP = new Set('SCRIPT STYLE META LINK TITLE HEAD IFRAME OBJECT EMBED SVG MATH TEMPLATE NOSCRIPT INPUT BUTTON SELECT TEXTAREA FORM XML'.split(' '));
 const PROPS = ['font-family', 'font-size', 'font-weight', 'font-style', 'color', 'background-color', 'text-decoration-line', 'text-align', 'text-indent', 'line-height', 'margin-left', 'margin-right', 'margin-top', 'margin-bottom', 'vertical-align', 'width', 'height', 'float', 'text-transform', 'list-style-type', 'border', 'border-top', 'border-bottom', 'border-left', 'border-right', 'padding-left', 'letter-spacing'];
-const CLS = /^(title|subtitle|nospace|pbreak|toc|toc[123]|quote|sigimg|check|noborder|cmt)$/;
+const CLS = /^(title|subtitle|nospace|pbreak|toc|toc[123]|quote|sigimg|check|noborder|cmt|cols|dropc|fn|tins|tdel|ink|cite|bib)$/;
 export function clean(html, own) { // returns safe markup made only of known tags and styles
   const doc = new DOMParser().parseFromString(html, 'text/html'), walk = n => {
     if (n.nodeType === 3) return own ? n.data : n.data.replace(/[\r\n]+/g, ' '); if (n.nodeType !== 1) return null; const t = n.tagName.toUpperCase(); if (DROP.has(t)) return null;
     const kids = [...n.childNodes].map(walk).flat().filter(k => k !== null); if (!TAGS.has(t)) { if (/^(SECTION|ARTICLE|MAIN|HEADER|FOOTER|CENTER|ADDRESS|DD|DT|FIGURE)$/.test(t)) return el('p', {}, kids); return kids; }
-    const e = document.createElement(/^(STRIKE|DEL)$/.test(t) ? 's' : t === 'FONT' ? 'span' : t === 'DIV' && !/pbreak|toc/.test(n.className) ? (n.querySelector('p,div,table,ul,ol,h1,h2,h3,h4,h5,h6') ? 'div' : 'p') : t);
+    const e = document.createElement(/^(STRIKE|DEL)$/.test(t) ? 's' : t === 'FONT' ? 'span' : t === 'DIV' && !/pbreak|toc|cols|bib/.test(n.className) ? (n.querySelector('p,div,table,ul,ol,h1,h2,h3,h4,h5,h6') ? 'div' : 'p') : t);
     for (const p of PROPS) { const v = n.style.getPropertyValue(p); if (v && !/url|expression|var\(|windowtext/i.test(v) && !(p === 'background-color' && v === 'transparent')) { if (!own && /^(width|height)$/.test(p) && !/^(TD|TH|TABLE|IMG|COL)$/.test(t)) continue; e.style.setProperty(p, v); } }
     if (t === 'FONT') { if (n.color) e.style.color = n.color; if (n.face) e.style.fontFamily = n.face; }
     for (const a of ['colspan', 'rowspan', 'start', 'span']) if (n.hasAttribute(a)) e.setAttribute(a, parseInt(n.getAttribute(a)) || 1); for (const a of ['width', 'height']) if (n.hasAttribute(a) && /^(IMG|TD|TH|TABLE|COL)$/.test(t)) { const v = parseFloat(n.getAttribute(a)); if (v && !e.style[a]) e.style[a] = v + (/%/.test(n.getAttribute(a)) ? '%' : 'px'); }
     for (const c of n.classList) if (CLS.test(c)) e.classList.add(c); if (e.classList.contains('pbreak')) { e.contentEditable = 'false'; return e; }
-    if (t === 'A') { const h = n.getAttribute('href') || ''; if (/^(https?:|mailto:|tel:|#)/i.test(h)) e.setAttribute('href', h); if (own && n.id) e.id = n.id; } if (own && /^H[1-3]$/.test(t) && n.id) e.id = n.id; if (own && t === 'SPAN' && /^\d+$/.test(n.dataset.c || '')) e.dataset.c = n.dataset.c; else if (!own) e.classList.remove('cmt');
-    if (t === 'IMG') { const s = n.getAttribute('src') || ''; if (!/^data:image\/(png|jpe?g|gif|webp);/i.test(s) && !(own && /^blob:/.test(s))) return null; e.src = s; e.alt = n.alt || ''; }
+    if (t === 'A') { const h = n.getAttribute('href') || ''; if (/^(https?:|mailto:|tel:|#)/i.test(h)) e.setAttribute('href', h); if (own && n.id) e.id = n.id; } if (own && /^(H[1-6]|P)$/.test(t) && n.id) e.id = n.id; if (own) for (const k of ['f', 'n', 'by', 't', 's']) if (n.dataset[k]) e.dataset[k] = n.dataset[k]; if (!own) for (const k of ['fn', 'tins', 'tdel', 'ink', 'cite', 'cols', 'bib']) e.classList.remove(k); if (own && t === 'SPAN' && /^\d+$/.test(n.dataset.c || '')) e.dataset.c = n.dataset.c; else if (!own) e.classList.remove('cmt');
+    if (t === 'IMG') { const s = n.getAttribute('src') || ''; if (!/^data:image\/(png|jpe?g|gif|webp);/i.test(s) && !(own && /^blob:/.test(s))) return null; e.src = s; e.alt = n.alt || ''; if (own) { if (n.dataset.d) e.dataset.d = n.dataset.d; for (const k of ['left', 'top']) if (n.style[k]) e.style[k] = n.style[k]; } }
     e.append(...kids); return e;
   };
   const box = el('div'); box.append(...[...doc.body.childNodes].map(walk).flat().filter(k => k !== null));
-  for (const d of [...box.querySelectorAll('div:not(.pbreak):not(.toc)')]) d.replaceWith(...d.childNodes); return box;
+  for (const d of [...box.querySelectorAll('div:not(.pbreak):not(.toc):not(.cols):not(.bib)')]) d.replaceWith(...d.childNodes); return box;
 }
 
 export class Rich {
   constructor(root, { changed, state }) {
     this.root = root; this.onchange = changed || (() => {}); this.onstate = state || (() => {}); this.stack = []; this.pos = -1; this.range = null;
     this.sc = () => { const s = getSelection(); if (s.rangeCount && root.contains(s.anchorNode) && root.contains(s.focusNode)) { this.range = s.getRangeAt(0).cloneRange(); this.onstate(); } }; document.addEventListener('selectionchange', this.sc);
-    root.addEventListener('input', e => { this.sync(); this.tidy(); this.touch(/^insert(Text|Composition)/.test(e.inputType) || /^delete/.test(e.inputType) ? 'type' : 'x'); });
+    root.addEventListener('input', e => { this.sync(); this.tidy(); this.touch(/^insert(Text|Composition)/.test(e.inputType) || /^delete/.test(e.inputType) ? 'type' : 'x', true); });
     root.addEventListener('beforeinput', e => { if (e.inputType === 'historyUndo') { e.preventDefault(); this.undo(); } if (e.inputType === 'historyRedo') { e.preventDefault(); this.redo(); } });
     root.addEventListener('paste', e => this.paste(e)); root.addEventListener('drop', e => { if (e.dataTransfer.types.includes('Files')) return; const h = e.dataTransfer.getData('text/html'); if (h && !this.own) { } });
   }
@@ -42,7 +42,7 @@ export class Rich {
   // ---- undo ----
   path(n) { const p = []; while (n && n !== this.root) { p.unshift([...n.parentNode.childNodes].indexOf(n)); n = n.parentNode; } return p; }
   snap() { this.sync(); const r = this.range; return { html: this.root.innerHTML, sel: r && this.inside ? [this.path(r.startContainer), r.startOffset, this.path(r.endContainer), r.endOffset] : null }; }
-  touch(kind = 'x') { this.onchange(); clearTimeout(this.tm); this.pending = true; if (kind !== 'type') this.commit(); else this.tm = setTimeout(() => this.commit(), 450); }
+  touch(kind = 'x', quick) { this.onchange(kind === 'type' || quick); clearTimeout(this.tm); this.pending = true; if (kind !== 'type') this.commit(); else this.tm = setTimeout(() => this.commit(), 450); }
   commit() { clearTimeout(this.tm); if (!this.pending) return; this.pending = false; const s = this.snap(); if (this.stack[this.pos]?.html === s.html) return; this.stack.length = this.pos + 1; this.stack.push(s); let size = this.stack.reduce((a, x) => a + x.html.length, 0); while (this.stack.length > 2 && (this.stack.length > 120 || size > 3e7)) size -= this.stack.shift().html.length; this.pos = this.stack.length - 1; }
   go(d) { this.commit(); const s = this.stack[this.pos + d]; if (!s) return false; this.pos += d; this.root.innerHTML = s.html; const at = p => p.reduce((n, i) => n?.childNodes[i] || n, this.root); if (s.sel) try { const r = document.createRange(); r.setStart(at(s.sel[0]), s.sel[1]); r.setEnd(at(s.sel[2]), s.sel[3]); this.range = r; this.focus(); } catch {} this.onchange(); this.onstate(); return true; }
   undo() { return this.go(-1); } redo() { return this.go(1); }
