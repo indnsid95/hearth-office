@@ -243,8 +243,8 @@ function drop(data, png, w, h, part, spot) {
 async function choose() { const f = await pickFile('image/*'); if (f) placeImage(f); else swapping = false; }
 
 // ---------- signatures ----------
-function useSig(s, spot) { drop(unb64(s.img), true, s.w, s.h, s.w / s.h > 2 ? .3 : .22, spot); toast('Drag it into place. Pull the corner to resize.'); }
-function openSign(where = null) { pickSignature(s => useSig(s, where), [["Add today's date", () => { const i = current(), [x, y] = middle(i); startText(i, x - 30, y, new Date().toLocaleDateString()); toast('Drag the date into place.'); }]]); }
+function useSig(s, spot, at) { if (at) { const o = els.find(o => { const q = o.pg.getBoundingClientRect(); return at.x > q.left && at.x < q.right && at.y > q.top && at.y < q.bottom; }); if (o) { const q = o.pg.getBoundingClientRect(), z = scale(), p = doc.pages[o.i], W = p.W * (s.w / s.h > 2 ? .3 : .22), H = W * s.h / s.w; spot = { i: o.i, x: (at.x - q.left) / z - W / 2, y: (at.y - q.top) / z - H / 2, w: W, h: H }; } }  drop(unb64(s.img), true, s.w, s.h, s.w / s.h > 2 ? .3 : .22, spot); toast('Drag it into place. Pull the corner to resize.'); }
+function openSign(where = null) { pickSignature((s, at) => useSig(s, where, at), [["Add today's date", () => { const i = current(), [x, y] = middle(i); startText(i, x - 30, y, new Date().toLocaleDateString()); toast('Drag the date into place.'); }]]); }
 
 // ---------- more tools, loaded when first used ----------
 const X = { host, shade, $, get doc() { return doc; }, get E() { return E; }, get sel() { return sel; }, get els() { return els; }, get bytes() { return bytes; }, select, commit, changed, paint, current, middle, scale, setTool, swapImage: (d, png, r) => { doc.swapImage(sel.i, sel, d, png, r); paint(sel.i); frame(); changed(); }, drop, read: () => readPages(), lock: () => pwd,

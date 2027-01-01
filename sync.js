@@ -14,7 +14,8 @@ const clientId = () => window.APP_CONFIG?.googleClientId?.trim() || '';
 export const sync = { sigs: inClaude ? [] : get(KEY, []), mode: 'local', email: '', busy: false, error: '', onchange() {} };
 const gone = () => get('gone', []);
 const changed = () => { if (!inClaude || sync.mode === 'local') put(KEY, sync.sigs); sync.onchange(); };
-const okImg = s => typeof s?.img === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s.img);
+const okEnc = e => e?.v === 1 && ['salt', 'iv', 'data'].every(k => typeof e[k] === 'string' && /^[A-Za-z0-9+/=]+$/.test(e[k])) && Number.isInteger(e.it) && e.it >= 1e5 && e.it <= 5e6;
+const okImg = s => okEnc(s?.enc) || typeof s?.img === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s.img);
 
 // ---------- claude.ai ----------
 let db, base;
@@ -102,6 +103,12 @@ export async function add(s) {
   s = { id: rnd().slice(0, 12), t: Date.now(), ...s };
   if (db) { await db.doc(base + '/' + s.id).set(s); return s; }
   sync.sigs.push(s); changed(); pull(true); return s;
+}
+// Puts other versions in place of saved signatures, used when the lock goes on or off. The old ones are deleted everywhere.
+export async function swapAll(list) { // list: [{ old, now }], where now holds either img, w, h or enc
+  if (db) { for (const { old, now } of list) await db.doc(base + '/' + old.id).set({ id: old.id, t: old.t, ...now }); return; }
+  const dead = list.filter(x => x.old.synced).map(x => x.old.id); if (dead.length) put('gone', [...gone(), ...dead]);
+  for (const { old, now } of list) { const i = sync.sigs.findIndex(s => s.id === old.id); if (i >= 0) sync.sigs[i] = { id: rnd().slice(0, 12), t: old.t, ...now }; } changed(); last = 0; await pull(true);
 }
 export async function remove(s) {
   if (db) return db.doc(base + '/' + s.id).delete();

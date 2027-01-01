@@ -5,7 +5,7 @@ import * as U from './update.js';
 const extras = () => import('./extras.js');
 import { repo, sync, pull, native, inClaude, start as startSync, driveReady, driveSave, driveList, driveGet, configured } from './sync.js';
 import * as S from './store.js';
-import { watch, shelf, account, login, hooks } from './sign.js';
+import { watch, shelf, account, login, hooks, pad, padFile, closeSignatures } from './sign.js';
 
 const $ = id => document.getElementById(id), LS = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
 export const KINDS = {
@@ -242,7 +242,7 @@ addEventListener('pointerdown', () => { altAlone = false; if (tipsOn) { tipsOn =
 
 // ---------- dropping files, other apps, leaving ----------
 let dd = 0; const files = e => [...(e.dataTransfer?.types || [])].includes('Files'); addEventListener('dragenter', e => { if (files(e)) { e.preventDefault(); dd++; $('drop').hidden = false; } }); addEventListener('dragleave', e => { if (files(e) && --dd <= 0) { dd = 0; $('drop').hidden = true; } }); addEventListener('dragover', e => { if (files(e)) e.preventDefault(); });
-addEventListener('drop', async e => { if (!files(e)) return; e.preventDefault(); dd = 0; $('drop').hidden = true; for (const f of e.dataTransfer.files) if (/^image\//.test(f.type) && active()?.ed?.image) active().ed.image(f); else { const uri = native?.pathOf?.(f) || ''; openBytes(await fileBytes(f), f.name, { uri, original: !!uri }); } });
+addEventListener('drop', async e => { if (!files(e)) return; e.preventDefault(); dd = 0; $('drop').hidden = true; for (const f of e.dataTransfer.files) if (/^image\//.test(f.type) && padFile(f)) return; else if (/^image\//.test(f.type) && !active()) return pad(null, f); else if (/^image\//.test(f.type) && active()?.ed?.image) active().ed.image(f); else { const uri = native?.pathOf?.(f) || ''; openBytes(await fileBytes(f), f.name, { uri, original: !!uri }); } });
 window.onQuit = async () => { flush(); await Promise.all([...docs.values()].filter(d => d.ed).map(persist)); for (const d of docs.values()) { const idle = async () => { for (let i = 0; d.asBusy && i < 40; i++) await new Promise(r => setTimeout(r, 100)); }; await idle(); if (d.as && d.dirty) await autosave(d); await idle(); } };
 window.openIncoming = async (n, uri, id) => openBytes(new Uint8Array(await (await fetch('/__incoming?' + (id || Date.now()))).arrayBuffer()), n || 'Document.pdf', { uri: uri || '', original: !!uri });
 window.launchQueue?.setConsumer?.(async p => { for (const h of p.files || []) { const f = await h.getFile(); openBytes(await fileBytes(f), f.name, { handle: h, original: true }); } });

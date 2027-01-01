@@ -94,6 +94,12 @@ What is on the tabs:
 
 Closing a document with changes asks whether to **Save**, **Don't save** or **Cancel**. Save puts a file on your device. **Recent** shows where each document is: on this device, in Google Drive, or only in the app. The trash button removes it from the list; a file you saved stays where it is.
 
+## Signatures
+
+Add one on the start screen: draw it, type it, or drop in a photo. When you choose **Sign**, drag it onto the page or tap it.
+
+**Lock with a password** scrambles your signatures (AES-256). The app then asks for the password each time before it shows or uses one, and hides them again afterwards. The synced copies are scrambled too. The password is not stored and cannot be reset: if you forget it, delete the signatures and make new ones. Update the app on all your devices first, because versions before 2.5 cannot show locked signatures. A signature that is already in a document is part of that document and is not covered by the lock.
+
 ## Scanning
 
 Choose **Scan** on the start screen, or inside an open PDF to add pages to it.
