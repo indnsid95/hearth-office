@@ -1,0 +1,33 @@
+{
+  "name": "hearth-office",
+  "productName": "Hearth Office",
+  "version": "2.3.0",
+  "description": "Documents, spreadsheets, presentations and PDFs in one app",
+  "author": "Hearth Office <hearth-office@users.noreply.github.com>",
+  "license": "MIT",
+  "homepage": "https://github.com",
+  "private": true,
+  "repo": "",
+  "main": "main.js",
+  "scripts": { "start": "electron .", "build": "electron-builder --publish never" },
+  "devDependencies": { "electron": "45.8.3", "electron-builder": "26.18.0" },
+  "build": {
+    "appId": "app.hearthoffice",
+    "directories": { "output": "dist" },
+    "npmRebuild": false,
+    "publish": null,
+    "files": ["main.js", "preload.js", "package.json", "icon.png", { "from": "..", "to": "www", "filter": ["*.html", "*.js", "!sw.js", "pdfium.wasm", "icon-*.png", "version.json", "manifest.webmanifest", "fonts/**", "vendor/**", "licenses/**"] }],
+    "electronLanguages": ["en-US", "en"],
+    "fileAssociations": [
+      { "ext": "docx", "name": "Word document", "role": "Editor", "rank": "Alternate", "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+      { "ext": "xlsx", "name": "Spreadsheet", "role": "Editor", "rank": "Alternate", "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+      { "ext": "pptx", "name": "Presentation", "role": "Editor", "rank": "Alternate", "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
+      { "ext": "pdf", "name": "PDF", "role": "Editor", "rank": "Alternate", "mimeType": "application/pdf" },
+      { "ext": "csv", "name": "Table", "role": "Editor", "rank": "Alternate", "mimeType": "text/csv" }
+    ],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "icon.png", "artifactName": "Hearth-Office-Windows.${ext}" },
+    "nsis": { "oneClick": true, "perMachine": false, "shortcutName": "Hearth Office" },
+    "mac": { "target": [{ "target": "dmg", "arch": ["universal"] }], "icon": "icon.png", "identity": "-", "hardenedRuntime": false, "gatekeeperAssess": false, "category": "public.app-category.productivity", "artifactName": "Hearth-Office-Mac.${ext}", "extendInfo": { "NSCameraUsageDescription": "Used when you scan a document." } },
+    "linux": { "target": [{ "target": "AppImage", "arch": ["x64"] }, { "target": "deb", "arch": ["x64"] }], "icon": "icon.png", "category": "Office", "maintainer": "Hearth Office <hearth-office@users.noreply.github.com>", "artifactName": "Hearth-Office-Linux.${ext}" }
+  }
+}

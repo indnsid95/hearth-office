@@ -4,7 +4,10 @@
 const KEY = 'sigs', TOK = 'gtoken', DRIVE = 'https://www.googleapis.com/';
 const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const put = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-export const native = window.Android || null;
+export const native = window.Android || window.HearthDesktop || null;
+// The GitHub project this copy came from, as owner/name.
+export const repo = () => { const r = native?.repo?.() || window.APP_CONFIG?.repo || '', m = /^([\w-]+)\.github\.io$/.exec(location.hostname); return r || (m ? m[1] + '/' + (location.pathname.split('/')[1]?.replace(/^index\.html$/, '') || location.hostname) : ''); };
+const siteOf = r => { if (!r) return ''; const [o, n] = r.split('/'); return `https://${o.toLowerCase()}.github.io/${n.toLowerCase() === o.toLowerCase() + '.github.io' ? '' : n + '/'}`; };
 export const inClaude = !native && !!window.claude?.use;
 const clientId = () => window.APP_CONFIG?.googleClientId?.trim() || '';
 
@@ -35,7 +38,7 @@ function goGoogle(state, silent) {
 }
 export function signIn(silent) {            // returns what is missing, if anything
   const n = rnd(); put('gstate', n);
-  if (native) { const site = get('site', ''); if (!site) return 'site'; native.openUrl(site + '?app=' + n); return ''; }
+  if (native) { const site = get('site', '') || siteOf(repo()); if (!site) return 'site'; if (native.desktop) { native.loopback().then(p => native.openUrl(site + '?desk=' + n + '.' + p), () => { sync.error = 'Sign-in could not start. Please try again.'; sync.onchange(); }); return ''; } native.openUrl(site + '?app=' + n); return ''; }
   if (!clientId()) return 'setup';
   goGoogle(n, silent); return '';
 }
@@ -106,10 +109,12 @@ export async function remove(s) {
 }
 export function start() {                   // returns true when the page is about to leave for Google
   if (inClaude) { startClaude(); return false; }
-  const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search), app = q.get('app');
+  const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search), app = q.get('app'), desk = q.get('desk');
+  if (desk && /^[0-9a-f]{32}\.\d{4,5}$/.test(desk) && !native) { if (clientId()) { goGoogle('desk.' + desk); return true; } sync.error = 'Add your Google Client ID to config.js first.'; }
   if (app && /^[0-9a-f]{32}$/.test(app) && !native) { if (clientId()) { goGoogle('app.' + app); return true; } sync.error = 'Add your Google Client ID to config.js first.'; }
   if (h.get('state')) {
     const st = h.get('state'); history.replaceState(null, '', location.pathname);
+    const dk = /^desk\.([0-9a-f]{32})\.(\d{4,5})$/.exec(st); if (dk && h.get('access_token')) { location.replace(`http://127.0.0.1:${dk[2]}/#` + new URLSearchParams({ token: h.get('access_token'), exp: h.get('expires_in') || '', state: dk[1] })); return true; } // back to the app on this computer
     if (st.startsWith('app.') && h.get('access_token')) {
       sync.toApp = `intent://token#Intent;scheme=mypdfeditor;package=app.mypdfeditor;S.token=${encodeURIComponent(h.get('access_token'))};S.exp=${encodeURIComponent(h.get('expires_in') || '')};S.state=${encodeURIComponent(st.slice(4))};end`;
       return false;

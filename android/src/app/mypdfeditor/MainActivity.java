@@ -127,13 +127,26 @@ public class MainActivity extends Activity {
     } catch (Exception e) { return false; }
   }
 
-  String typeOf(String n) { n = n.toLowerCase(Locale.ROOT); return n.endsWith(".pdf") ? DOCS[0] : n.endsWith(".docx") ? DOCS[1] : n.endsWith(".xlsx") ? DOCS[2] : n.endsWith(".pptx") ? DOCS[3] : n.endsWith(".csv") ? "text/csv" : n.endsWith(".html") ? "text/html" : "text/plain"; }
+  String typeOf(String n) { n = n.toLowerCase(Locale.ROOT); return n.endsWith(".pdf") ? DOCS[0] : n.endsWith(".docx") ? DOCS[1] : n.endsWith(".xlsx") ? DOCS[2] : n.endsWith(".pptx") ? DOCS[3] : n.endsWith(".png") ? "image/png" : n.endsWith(".zip") ? "application/zip" : n.endsWith(".csv") ? "text/csv" : n.endsWith(".html") ? "text/html" : "text/plain"; }
 
   String nameOf(Uri u) {
     try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
       if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
     } catch (Exception e) { /* fall through */ }
     return "Document.pdf";
+  }
+
+  /** The GitHub project (owner/name) this APK was downloaded from, for updates. stamp.py writes it next to the signature. */
+  String project() {
+    try (RandomAccessFile f = new RandomAccessFile(getApplicationInfo().sourceDir, "r")) {
+      byte[] b = new byte[(int) Math.min(f.length(), 65557)]; f.seek(f.length() - b.length); f.readFully(b);
+      java.nio.ByteBuffer z = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN); int e = b.length - 22; while (e >= 0 && z.getInt(e) != 0x06054b50) e--;
+      long dir = z.getInt(e + 16) & 0xffffffffL; byte[] t = new byte[24]; f.seek(dir - 24); f.readFully(t);
+      long size = java.nio.ByteBuffer.wrap(t).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong(0); if (!new String(t, 8, 16, "US-ASCII").equals("APK Sig Block 42") || size > 1 << 20) return "";
+      byte[] d = new byte[(int) size - 24]; f.seek(dir - size); f.readFully(d); java.nio.ByteBuffer p = java.nio.ByteBuffer.wrap(d).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+      while (p.remaining() >= 12) { int n = (int) p.getLong(), at = p.position(); if (p.getInt() == 0x48525448) { String r = new String(d, at + 4, n - 4, "UTF-8"); return r.matches("[\\w.-]+/[\\w.-]+") ? r : ""; } p.position(at + n); }
+    } catch (Exception e) { /* not stamped */ }
+    return "";
   }
 
   class Bridge {
@@ -144,6 +157,7 @@ public class MainActivity extends Activity {
       try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, DOCS), OPEN); } catch (ActivityNotFoundException e) { /* no file app */ }
     } }); }
     @JavascriptInterface public boolean saveTo(String uri) throws IOException { saving.close(); Uri u = Uri.parse(uri); boolean ok = "content".equals(u.getScheme()) && copyTo(u); temp().delete(); return ok; }
+    @JavascriptInterface public String repo() { return project(); }
     @JavascriptInterface public void openUrl(final String u) { runOnUiThread(new Runnable() { public void run() { browse(u); } }); }
     @JavascriptInterface public void saveStart(String name) throws IOException { saveName = name; saving = new BufferedOutputStream(new FileOutputStream(temp())); }
     @JavascriptInterface public void saveChunk(String b64) throws IOException { saving.write(Base64.decode(b64, Base64.DEFAULT)); }

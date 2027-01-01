@@ -8,7 +8,7 @@ export const getDoc = id => run(['docs'], 'readonly', d => d.get(id)).then(r => 
 export const getMeta = id => run(['meta'], 'readonly', m => m.get(id));
 export const listDocs = () => run(['meta'], 'readonly', m => m.getAll()).then(l => l.sort((a, b) => b.t - a.t)).catch(() => []);
 export const dropDoc = id => run(['docs', 'meta'], 'readwrite', (d, m) => { d.delete(id); m.delete(id); });
-export const MIME = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain', html: 'text/html', png: 'image/png' };
+export const MIME = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain', html: 'text/html', png: 'image/png', zip: 'application/zip' };
 const clean = s => s.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Document';
 export const canPick = () => !native && !inClaude && 'showSaveFilePicker' in window;
 export async function pickSave(name, ext) { return showSaveFilePicker({ suggestedName: clean(name) + '.' + ext, types: [{ accept: { [MIME[ext]]: ['.' + ext] } }] }); }

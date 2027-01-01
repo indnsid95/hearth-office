@@ -1,0 +1,85 @@
+# Makes the Windows, Mac and Linux apps on GitHub's own computers and puts them, with the
+# Android app, on the Releases page. Runs when version.json has a number that is not released yet.
+name: Make the apps
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: apps
+  cancel-in-progress: false
+jobs:
+  check:
+    name: Is there a new version?
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      go: ${{ steps.v.outputs.go }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          V=$(jq -r .version version.json)
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version.json needs a number like 2.1.0"; exit 1; }
+          GO=true
+          if [ "$MANUAL" != true ] && gh release view "v$V" >/dev/null 2>&1; then GO=false; echo "Version $V is already released."; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "go=$GO" >> "$GITHUB_OUTPUT"
+  build:
+    name: ${{ matrix.name }}
+    needs: check
+    if: needs.check.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest }
+          - { name: Mac, os: macos-latest }
+          - { name: Linux, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - env:
+          V: ${{ needs.check.outputs.version }}
+        run: npx electron-builder --publish never -c.extraMetadata.version="$V" -c.extraMetadata.repo="$GITHUB_REPOSITORY" -c.extraMetadata.homepage="https://github.com/$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            desktop/dist/Hearth-Office-*.exe
+            desktop/dist/Hearth-Office-*.dmg
+            desktop/dist/Hearth-Office-*.AppImage
+            desktop/dist/Hearth-Office-*.deb
+          if-no-files-found: error
+          retention-days: 3
+  release:
+    name: Put them on the Releases page
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.check.outputs.version }}
+        run: |
+          python3 android/stamp.py downloads/Hearth-Office.apk "$GITHUB_REPOSITORY" files/Hearth-Office.apk
+          { jq -r '.notes // ""' version.json; echo; echo "<!-- android $(jq -r .android version.json) -->"; } > notes.md
+          gh release delete "v$V" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "v$V" files/* --target "$GITHUB_SHA" --title "Hearth Office $V" --notes-file notes.md --latest

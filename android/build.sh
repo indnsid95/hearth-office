@@ -3,7 +3,7 @@
 # usage: ANDROID_SDK=/path/to/sdk KEYSTORE=my.jks KEYPASS=secret ./build.sh <folder with the web app>
 set -e; cd "$(dirname "$0")"; W=$(realpath "${1:-..}"); B=$ANDROID_SDK/build-tools/35.0.0; J=$ANDROID_SDK/platforms/android-35/android.jar
 rm -rf out; mkdir -p out/assets/www out/c
-cp -r "$W"/*.html "$W"/*.js "$W"/pdfium.wasm "$W"/icon-192.png "$W"/manifest.webmanifest "$W"/fonts "$W"/vendor out/assets/www/; rm -f out/assets/www/sw.js
+cp -r "$W"/*.html "$W"/*.js "$W"/pdfium.wasm "$W"/icon-192.png "$W"/manifest.webmanifest "$W"/version.json "$W"/fonts "$W"/vendor out/assets/www/; rm -f out/assets/www/sw.js
 $B/aapt2 compile --dir res -o out/res.zip
 $B/aapt2 link -I $J --manifest AndroidManifest.xml -A out/assets -0 wasm -o out/a.apk out/res.zip
 javac -nowarn --release 11 -cp $J -d out/c src/app/mypdfeditor/*.java

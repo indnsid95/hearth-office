@@ -8,7 +8,7 @@ export const hexOf = c => { const m = /(\d+)\D+(\d+)\D+(\d+)(?:\D+([\d.]+))?/.ex
 
 const TAGS = new Set('P H1 H2 H3 H4 H5 H6 UL OL LI BLOCKQUOTE PRE TABLE THEAD TBODY TFOOT TR TD TH COLGROUP COL B STRONG I EM U S STRIKE DEL SUB SUP SPAN FONT A BR IMG DIV HR CODE MARK SMALL'.split(' ')), DROP = new Set('SCRIPT STYLE META LINK TITLE HEAD IFRAME OBJECT EMBED SVG MATH TEMPLATE NOSCRIPT INPUT BUTTON SELECT TEXTAREA FORM XML'.split(' '));
 const PROPS = ['font-family', 'font-size', 'font-weight', 'font-style', 'color', 'background-color', 'text-decoration-line', 'text-align', 'text-indent', 'line-height', 'margin-left', 'margin-right', 'margin-top', 'margin-bottom', 'vertical-align', 'width', 'height', 'float', 'text-transform', 'list-style-type', 'border', 'border-top', 'border-bottom', 'border-left', 'border-right', 'padding-left', 'letter-spacing'];
-const CLS = /^(title|subtitle|nospace|pbreak|toc|toc[123]|quote|sigimg|check|noborder)$/;
+const CLS = /^(title|subtitle|nospace|pbreak|toc|toc[123]|quote|sigimg|check|noborder|cmt)$/;
 export function clean(html, own) { // returns safe markup made only of known tags and styles
   const doc = new DOMParser().parseFromString(html, 'text/html'), walk = n => {
     if (n.nodeType === 3) return own ? n.data : n.data.replace(/[\r\n]+/g, ' '); if (n.nodeType !== 1) return null; const t = n.tagName.toUpperCase(); if (DROP.has(t)) return null;
@@ -18,7 +18,7 @@ export function clean(html, own) { // returns safe markup made only of known tag
     if (t === 'FONT') { if (n.color) e.style.color = n.color; if (n.face) e.style.fontFamily = n.face; }
     for (const a of ['colspan', 'rowspan', 'start', 'span']) if (n.hasAttribute(a)) e.setAttribute(a, parseInt(n.getAttribute(a)) || 1); for (const a of ['width', 'height']) if (n.hasAttribute(a) && /^(IMG|TD|TH|TABLE|COL)$/.test(t)) { const v = parseFloat(n.getAttribute(a)); if (v && !e.style[a]) e.style[a] = v + (/%/.test(n.getAttribute(a)) ? '%' : 'px'); }
     for (const c of n.classList) if (CLS.test(c)) e.classList.add(c); if (e.classList.contains('pbreak')) { e.contentEditable = 'false'; return e; }
-    if (t === 'A') { const h = n.getAttribute('href') || ''; if (/^(https?:|mailto:|tel:|#)/i.test(h)) e.setAttribute('href', h); if (own && n.id) e.id = n.id; } if (own && /^H[1-3]$/.test(t) && n.id) e.id = n.id;
+    if (t === 'A') { const h = n.getAttribute('href') || ''; if (/^(https?:|mailto:|tel:|#)/i.test(h)) e.setAttribute('href', h); if (own && n.id) e.id = n.id; } if (own && /^H[1-3]$/.test(t) && n.id) e.id = n.id; if (own && t === 'SPAN' && /^\d+$/.test(n.dataset.c || '')) e.dataset.c = n.dataset.c; else if (!own) e.classList.remove('cmt');
     if (t === 'IMG') { const s = n.getAttribute('src') || ''; if (!/^data:image\/(png|jpe?g|gif|webp);/i.test(s) && !(own && /^blob:/.test(s))) return null; e.src = s; e.alt = n.alt || ''; }
     e.append(...kids); return e;
   };
@@ -56,7 +56,7 @@ export class Rich {
   here() { const n = this.range?.startContainer; if (!n || !this.inside) return this.root; if (!this.range.collapsed && n.nodeType === 3 && this.range.startOffset === n.data.length) { const w = document.createTreeWalker(this.root, 4); w.currentNode = n; const t = w.nextNode(); if (t) return t.parentElement; } return n.nodeType === 1 ? (n.childNodes[this.range.startOffset]?.nodeType === 1 && !/IMG|BR/.test(n.childNodes[this.range.startOffset].tagName) ? n.childNodes[this.range.startOffset] : n) : n.parentElement; }
   cs() { return getComputedStyle(this.here()); }
   get curSize() { try { if (this.range?.collapsed && this.px && /7/.test(document.queryCommandValue('fontSize')) && parseFloat(this.cs().fontSize) * .75 !== parseFloat(this.px)) return parseFloat(this.px); } catch {} return Math.round(parseFloat(this.cs().fontSize) * 7.5) / 10; }
-  get curFont() { let v = ''; try { v = this.range?.collapsed ? document.queryCommandValue('fontName') : ''; } catch {} return (v || this.cs().fontFamily).split(',')[0].replace(/["']/g, '').trim(); }
+  get curFont() { let v = ''; try { v = this.range?.collapsed && document.activeElement === this.root ? document.queryCommandValue('fontName') : ''; } catch {} return (v || this.cs().fontFamily).split(',')[0].replace(/["']/g, '').trim(); }
   step(d) { const s = this.curSize, l = SIZES; this.size(d > 0 ? l.find(x => x > s) || s + 10 : [...l].reverse().find(x => x < s) || Math.max(1, s - 1)); }
   blocks() {
     if (!this.inside) return []; const r = this.range, out = []; let a = r.startContainer; while (a !== this.root && !(a.nodeType === 1 && a.matches(BLOCK))) a = a.parentNode;

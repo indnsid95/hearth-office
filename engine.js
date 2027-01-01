@@ -54,6 +54,20 @@ export class Doc {
     const d = P.FPDF_CreateNewDocument(); P.FPDF_ClosePage(P.FPDFPage_New(d, 0, 612, 792));
     const b = bytesOf(d); P.FPDF_CloseDocument(d); return b;
   }
+  // Builds a new document out of pages of other documents and pictures. What is left out is really gone.
+  // parts: { doc, from, n } for pages as they are, or { w, h, jpg, lines } for a picture with hidden words.
+  static compose(parts) {
+    const d = P.FPDF_CreateNewDocument(); let at = 0; const pics = [];
+    for (const p of parts) { if (p.doc) { p.doc.closePages(); if (!P.FPDF_ImportPages(d, p.doc.d, `${p.from + 1}-${p.from + p.n}`, at)) { P.FPDF_CloseDocument(d); throw new Error('import'); } at += p.n; } else { P.FPDF_ClosePage(P.FPDFPage_New(d, at, p.w, p.h)); pics.push([at, p]); at++; } }
+    let b = bytesOf(d); P.FPDF_CloseDocument(d); if (pics.length) { const t = new Doc(b); try { for (const [i, p] of pics) { t.addImage(i, p.jpg, !!p.png, 0, 0, p.w, p.h); if (p.lines?.length) t.addHidden(i, p.lines, 1); } b = t.bytes(); } finally { t.close(); } } return b;
+  }
+  lines(i) { return this.items(i).filter(t => t.kind === 'text').map(t => { const q = this.box(i, t); return { text: t.text.trim(), x0: q.x, y0: q.y, x1: q.x + q.w, y1: q.y + q.h, h: q.h, size: t.size, col: t.col, bold: /bold|black|heavy|semib|demi/i.test(fontName(t.font)), it: /ital|obliq/i.test(fontName(t.font)), fam: family(fontName(t.font)), flat: Math.abs(t.ang) < .02 }; }); }
+  stamp(i, str, cx, cy, size, { angle = 0, col = [120, 120, 120], alpha = 255, b = true, fam = 'sans' } = {}) { const o = this.putText(i, str, 0, 0, size, { fam, b, col }); if (!o) return; const q = this.box(i, { objs: [o] }), c = Math.cos(angle), s = Math.sin(angle); this.move(i, { objs: [o] }, mul([1, 0, 0, 1, -(q.x + q.w / 2), -(q.y + q.h / 2)], [c, s, -s, c, cx, cy])); P.FPDFPageObj_SetFillColor(o, ...col, alpha); this.touch(this.page(i)); return { kind: 'text', objs: [o] }; }
+  widthOf(str, size) { const o = P.FPDFPageObj_CreateTextObj(this.d, this.std('sans', true, false, str), size); withStr(str, q => P.FPDFText_SetText(o, q)); const q = bounds(o); P.FPDFPageObj_Destroy(o); return q ? q[2] - q[0] : 0; }
+  arrange(order) { this.closePages(); const n = order.length, p = mal(n * 4); order.forEach((v, k) => M.setValue(p + k * 4, v, 'i32')); const ok = P.FPDF_MovePages(this.d, p, n, 0); free(p); return ok; }
+  trim(i, [t, r, b, l]) { const p = this.page(i), a = [at(p.toPage, l, t), at(p.toPage, p.W - r, p.H - b)]; P.FPDFPage_SetCropBox(p.h, Math.min(a[0][0], a[1][0]), Math.min(a[0][1], a[1][1]), Math.max(a[0][0], a[1][0]), Math.max(a[0][1], a[1][1])); p.dirty = true; }
+  locked(pwd) { for (const p of this.pages) if (p.h && p.dirty) { P.FPDFPage_GenerateContent(p.h); p.dirty = false; } const own = [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(36)).join(''); if (!P.EPDF_SetEncryption(this.d, pwd, own, -4)) throw new Error('lock'); return bytesOf(this.d); }
+  unlocked() { P.EPDF_RemoveEncryption(this.d); return this.bytes(); }
   static sized(list) { const d = P.FPDF_CreateNewDocument(); list.forEach(([w, h], i) => P.FPDF_ClosePage(P.FPDFPage_New(d, i, w, h))); const b = bytesOf(d); P.FPDF_CloseDocument(d); return new Doc(b); }
   // Places one run of text with its baseline at x,y (page-view points), squeezed or stretched to the given width.
   putText(i, str, x, y, size, { fam = 'sans', b, it, col = [0, 0, 0] }, want) {
